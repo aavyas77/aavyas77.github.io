@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Skyline Sprint: 3D endless runner</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1b1b4a">
+<meta name="claude:search" content="A 3D endless runner. A robot sprints along a sky road; swipe to change lanes, jump and slide, collect orbs and shields, and climb through endless levels that get faster and change colour.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;overflow:hidden;background:#111;color:#fff;font:700 17px system-ui,sans-serif;touch-action:none;user-select:none}
+canvas{display:block}
+#hud,#msg{position:fixed;left:0;right:0;text-align:center;text-shadow:0 2px 6px #000;pointer-events:none;white-space:pre-line}
+#hud{top:calc(10px + env(safe-area-inset-top,0px))}
+#msg{top:32%;font-size:1.4rem;padding:0 20px}
+</style>
+</head>
+<body>
+<div id="hud"></div><div id="msg"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const V=THREE,$=i=>document.getElementById(i);
+const R=new V.WebGLRenderer({antialias:true});R.setPixelRatio(devicePixelRatio);document.body.prepend(R.domElement);
+const S=new V.Scene(),cam=new V.PerspectiveCamera(65,1,.1,200);S.background=new V.Color();S.fog=new V.Fog(0,30,90);
+const sun=new V.DirectionalLight(0xffffff,.7);sun.position.set(5,10,7);S.add(sun,new V.HemisphereLight(0xffffff,0x333366,.8));
+const mat=c=>new V.MeshStandardMaterial({color:c,roughness:.4});
+const add=(g,m,x,y,z,to=S)=>{const o=new V.Mesh(g,m);o.position.set(x,y,z);to.add(o);return o};
+const B=(w,h,d)=>new V.BoxGeometry(w,h,d);
+const road=mat(0x334466),edge=mat(0xffffff),city=mat(0x556699);
+add(B(7.5,1,200),road,0,-.5,-80);
+const scroll=[];
+for(let i=0;i<30;i++){
+ scroll.push(add(B(.1,.05,3),edge,i%2?1.2:-1.2,.02,-i*4));
+ const h=4+Math.random()*14;scroll.push(add(B(3,h,3),city,(i%2?1:-1)*(8+Math.random()*5),h/2-9,-i*4));
+}
+const hero=new V.Group();S.add(hero);
+add(B(.9,.9,.6),mat(0xffd36b),0,.95,0,hero);add(B(.6,.5,.5),mat(0xffffff),0,1.7,0,hero);
+const legs=[-.25,.25].map(x=>add(B(.22,.55,.22),mat(0x222244),x,.28,0,hero));
+const shieldMesh=add(new V.SphereGeometry(1.2,16,12),new V.MeshBasicMaterial({color:0x66ffff,wireframe:true}),0,1,0,hero);
+const KIND={jump:[B(2,.8,.5),mat(0xff5c7a),.4],slide:[B(2.2,1.4,.5),mat(0xffa033),1.9],wall:[B(2,3,1),mat(0xb04cff),1.5],orb:[new V.SphereGeometry(.3,16,12),mat(0x4dffcc),1],shield:[new V.OctahedronGeometry(.5),mat(0x66ffff),1]};
+let items=[],lane=0,y=0,vy=0,slide=0,dist=0,orbs=0,shield=0,safe=0,run=false,next=0,level=1,best=0,ac,wait=0,last=0;
+try{best=+localStorage.getItem("skyline")||0}catch(e){}
+const score=()=>Math.floor(dist)+orbs*10;
+function beep(f){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.setValueAtTime(.08,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.15);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+.16)}
+function spawn(k,l,z){const [g,m,h]=KIND[k],o=add(g,m,l*2.4,h,z);items.push({o,k,l})}
+function row(z){
+ const lanes=[-1,0,1].sort(()=>Math.random()-.5),hard=Math.min(.9,.25+level*.1);
+ const types=["jump","slide","wall"],pick=()=>types[Math.random()*3|0];
+ spawn(pick(),lanes[0],z);
+ if(Math.random()<hard)spawn(pick(),lanes[1],z);
+ for(let i=0;i<3;i++)spawn("orb",lanes[2],z+i*1.6);
+ if(Math.random()<.06)spawn("shield",lanes[2],z-3);
+}
+function start(){
+ items.forEach(i=>S.remove(i.o));items=[];lane=y=vy=slide=dist=orbs=shield=safe=0;level=1;next=0;run=true;$("msg").textContent="";
+ for(let z=-30;z>-90;z-=14)row(z);
+}
+function move(a){
+ if(!run){if(performance.now()>wait){ac=ac||new(window.AudioContext||window.webkitAudioContext)();start()}return}
+ if(a==="L")lane=Math.max(-1,lane-1);if(a==="R")lane=Math.min(1,lane+1);
+ if(a==="U"&&y===0){vy=10;slide=0}
+ if(a==="D"){slide=.7;if(y>0)vy=-16}
+}
+let s=null;
+onpointerdown=e=>{s=[e.clientX,e.clientY];if(!run)move()};
+onpointermove=e=>{if(!s||!run)return;const x=e.clientX-s[0],z=e.clientY-s[1];if(Math.max(Math.abs(x),Math.abs(z))<25)return;move(Math.abs(x)>Math.abs(z)?(x>0?"R":"L"):(z>0?"D":"U"));s=null};
+onpointerup=()=>s=null;
+onkeydown=e=>{const a={ArrowLeft:"L",ArrowRight:"R",ArrowUp:"U",ArrowDown:"D"," ":"U"}[e.key];if(a){e.preventDefault();move(a)}};
+onresize=()=>{R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.fov=cam.aspect<1?75:60;cam.updateProjectionMatrix()};onresize();
+function die(){
+ run=false;wait=performance.now()+700;best=Math.max(best,score());try{localStorage.setItem("skyline",best)}catch(e){}beep(110);
+ $("msg").textContent=`Crashed on level ${level}\nScore ${score()}  Best ${best}\nTap to run again`;
+}
+function loop(t){
+ const d=Math.min((t-last)/1000||0,.04);last=t;
+ if(run){
+  const speed=Math.min(34,13+level*1.5),step=speed*d;dist+=step;next+=step;safe-=d;slide-=d;
+  const l=1+Math.floor(dist/300);if(l>level){level=l;beep(660)}
+  if(next>=14){next-=14;row(-86+next)}
+  vy-=28*d;y=Math.max(0,y+vy*d);if(!y)vy=0;
+  hero.position.x+=(lane*2.4-hero.position.x)*Math.min(1,d*14);hero.position.y=y;
+  hero.scale.y=slide>0?.5:1;legs.forEach((g,i)=>g.rotation.x=Math.sin(t/60+i*3.14));
+  for(const i of items){
+   const o=i.o;o.position.z+=step;if(i.k==="orb")o.rotation.y+=d*4;
+   if(i.done||Math.abs(o.position.z)>.7||Math.abs(o.position.x-hero.position.x)>1.2)continue;
+   if(i.k==="orb"){if(y<1.6){i.done=true;o.visible=false;orbs++;grab(o.position)}}
+   else if(i.k==="shield"){i.done=true;o.visible=false;shield=1;beep(500)}
+   else if(safe<=0&&!(i.k==="jump"&&y>.8)&&!(i.k==="slide"&&slide>0&&y<.3)){
+    if(shield){shield=0;safe=1;beep(220)}else die()}
+  }
+  items=items.filter(i=>{if(i.o.position.z<8)return true;S.remove(i.o);return false});
+  for(const o of scroll){o.position.z+=step;if(o.position.z>8)o.position.z-=120}
+  $("hud").textContent=`Level ${level}   Score ${score()}   Best ${Math.max(best,score())}${shield?"   Shield on":""}\n${over>0?"OVERDRIVE! Smash through":"Overdrive "+"●".repeat(Math.floor(charge/3))+"○".repeat(5-Math.floor(charge/3))}`;
+ }
+ shieldMesh.visible=!!shield;
+ const hue=(.6+level*.13)%1;S.background.setHSL(hue,.55,.35);S.fog.color.copy(S.background);road.color.setHSL(hue,.3,.2);city.color.setHSL((hue+.08)%1,.4,.45);
+ cam.position.set(hero.position.x*.5,4.5,7);cam.lookAt(hero.position.x*.5,1,-6);
+ fx(d,t);R.render(S,cam);requestAnimationFrame(loop);
+}
+// depth, motion and Overdrive
+R.shadowMap.enabled=true;sun.castShadow=true;sun.intensity=1;sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-12,right:12,top:25,bottom:-25});S.children[2].receiveShadow=true;
+const cv=document.createElement("canvas");cv.width=cv.height=64;const cx=cv.getContext("2d");cx.fillStyle="#000";cx.fillRect(0,0,64,64);
+for(let a=4;a<64;a+=12)for(let b=4;b<64;b+=10)if(Math.random()<.5){cx.fillStyle="#ffe9a8";cx.fillRect(a,b,6,5)}
+city.emissive.set(0xffffff);city.emissiveMap=new V.CanvasTexture(cv);
+const neon=new V.MeshBasicMaterial({color:0x55ffee});
+for(let i=0;i<5;i++)scroll.push(add(new V.TorusGeometry(5,.18,8,32,Math.PI),neon,0,0,-i*24));
+for(let i=0;i<24;i++)scroll.push(add(B(7.5,.02,.15),edge,0,.01,-i*5));
+for(const x of[-3.7,3.7])add(B(.15,.3,200),neon,x,.15,-80);
+const arms=[-.6,.6].map(x=>add(B(.18,.7,.18),mat(0xffffff),x,1,0,hero));
+add(B(.45,.14,.05),neon,0,1.72,-.27,hero);add(B(.5,.6,.3),mat(0xff5c7a),0,1,.45,hero);
+hero.traverse(o=>{if(o!==shieldMesh)o.castShadow=true});
+let charge=0,over=0,shake=0,bits=[];
+function grab(p){
+ beep(700+charge*50);
+ for(let i=0;i<6;i++){const m=add(B(.14,.14,.14),neon,p.x,p.y,p.z);bits.push({m,life:.5,v:new V.Vector3(Math.random()*6-3,Math.random()*6,Math.random()*4)})}
+ if(over<=0&&++charge>=15){charge=0;over=6;safe=6;shake=.5;beep(1300)}
+}
+function fx(d,t){
+ if(!run){if(over>0||charge){over=charge=0}}else over-=d;
+ shake=Math.max(0,shake-d);
+ bits=bits.filter(b=>{b.life-=d;b.v.y-=15*d;b.m.position.addScaledVector(b.v,d);if(b.life>0)return true;S.remove(b.m);return false});
+ arms.forEach((a,i)=>a.rotation.x=Math.sin(t/60+i*3.14+3.14));
+ for(const i of items){i.o.castShadow=true;if(over>0&&i.k==="orb"&&!i.done&&i.o.position.z>-10)i.o.position.x+=(hero.position.x-i.o.position.x)*Math.min(1,d*8)}
+ const k=Math.sin(t*.09)*shake*.4;
+ cam.position.set(hero.position.x*.8+k,3.4+hero.position.y*.4+k,5.2);cam.lookAt(hero.position.x*.6,1.3,-7);
+ cam.rotation.z+=(lane*2.4-hero.position.x)*-.03;
+ const f=(cam.aspect<1?72:58)+Math.min(level,14)+(over>0?10:0);cam.fov+=(f-cam.fov)*.08;cam.updateProjectionMatrix();
+ hero.rotation.z=(hero.position.x-lane*2.4)*.15;
+ shieldMesh.visible=!!shield||over>0;shieldMesh.rotation.y+=d*5;
+}
+$("msg").textContent="Skyline Sprint\nSwipe left or right to dodge\nUp to jump, down to slide\nTap to start";
+requestAnimationFrame(loop);
+</script>
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script>
+</body>
+</html>
